@@ -746,16 +746,25 @@ async def banner_handler(_, query):
     banner2 = uts.get("banner2")
 
     if query.data.startswith("ubn_set"):
+        last = query.data == "ubn_set2"
+        hint = "\nPDF accepted. Only its last page and links will be added." if last else ""
         await retry_on_flood(query.edit_message_media)(
             InputMediaPhoto(
                 random.choice(Vars.PICS),
-                "<b>📐 Send Banner 📐\n<u>Note:</u> <blockquote>URL (http...), Image, or Base64 (data:image/...)</blockquote></b>",
+                f"<b>📐 Send Banner 📐\n<u>Note:</u> <blockquote>URL (http...), Image, or Base64 (data:image/...){hint}</blockquote></b>",
             )
         )
         try:
             c = await _.listen(user_id=int(user_id), timeout=60)
             v = c.photo or c.document or None
-            if v:
+            if c.document and (
+                c.document.mime_type == "application/pdf"
+                or (c.document.file_name or "").lower().endswith(".pdf")
+            ):
+                if not last:
+                    return await igrone_error(query.answer)("PDF is only supported for Banner 2.", True)
+                s = "pdf:" + c.document.file_id
+            elif v:
                 s = c.photo.file_id if c.photo else c.document.file_id
             else:
                 s = c.text
@@ -787,9 +796,10 @@ async def banner_handler(_, query):
             return await igrone_error(query.answer)("📐 Not Set 📐", True)
 
         try:
-            photo = _resolve_media(target, Vars.PICS)
-            await retry_on_flood(query.message.reply_photo)(
-                photo,
+            is_pdf = target.startswith("pdf:")
+            send = query.message.reply_document if is_pdf else query.message.reply_photo
+            await retry_on_flood(send)(
+                target[4:] if is_pdf else _resolve_media(target, Vars.PICS),
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("✵ 𝘊𝘭𝘰𝘴𝘦 ✵", callback_data="close")]
                 ]),
@@ -806,6 +816,9 @@ async def banner_handler(_, query):
     b1t = "True" if b1 else "None"
     b2t = "True" if b2 else "None"
 
+    if b2 and b2.startswith("pdf:"):
+        b2t = "PDF"
+        b2 = None
     bs = _resolve_media(b1 or b2, Vars.PICS)
     cap = f"<b><blockquote>Banner Setting</blockquote>\n\n<blockquote>➥ First: {b1t}\n➥ Last: {b2t}</blockquote></b>"
 

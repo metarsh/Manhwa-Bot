@@ -307,6 +307,14 @@ async def load_images_(
         return await asyncio.to_thread(_s64_sync, b6, fp)
 
     async def _resolve(k: str, v: Optional[str]) -> Tuple[str, Optional[str]]:
+        if k == "banner2_file_path" and v and v.startswith("pdf:"):
+            from hashlib import sha256
+            file_id = v[4:]
+            fp = f"{md}/{k}_{sha256(file_id.encode()).hexdigest()}.pdf"
+            if ospath.exists(fp):
+                return k, fp
+            return k, await igrone_error(Bot.download_media)(file_id, file_name=fp)
+
         fp = f"{md}/{k}.jpg"
         if ospath.exists(fp):
             return k, fp

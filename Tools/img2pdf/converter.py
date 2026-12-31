@@ -54,7 +54,11 @@ def _convert_chunk_lossless(images: List[Path], img2pdf_mod) -> Optional[bytes]:
         logger.warning(f"img2pdf chunk error: {e}")
         return None
 
-def _merge_pdfs_pikepdf(chunk_pdfs: List[bytes], output_path: Path, pikepdf_mod, password: Optional[str] = None) -> bool:
+def _merge_pdfs_pikepdf(
+    chunk_pdfs: List[bytes], output_path: Path, pikepdf_mod,
+    password: Optional[str] = None, banner_pdf: Optional[Path] = None,
+    hyperlink: Optional[str] = None,
+) -> bool:
     import io
     try:
         merged = pikepdf_mod.Pdf.new()
@@ -62,6 +66,20 @@ def _merge_pdfs_pikepdf(chunk_pdfs: List[bytes], output_path: Path, pikepdf_mod,
         for pdf_bytes in chunk_pdfs:
             with pikepdf_mod.Pdf.open(io.BytesIO(pdf_bytes)) as chunk:
                 merged.pages.extend(chunk.pages)
+
+        if banner_pdf:
+            with pikepdf_mod.Pdf.open(banner_pdf) as banner:
+                merged.pages.append(banner.pages[-1])
+            page = merged.pages[-1]
+            # Prefer the banner's clickable regions over a full-page link.
+            annotations = page.obj.get("/Annots", pikepdf_mod.Array())
+            if hyperlink and not any(a.get("/Subtype") == "/Link" for a in annotations):
+                annotations.append(merged.make_indirect(pikepdf_mod.Dictionary(
+                    Type=pikepdf_mod.Name.Annot, Subtype=pikepdf_mod.Name.Link,
+                    Rect=page.cropbox, Border=[0, 0, 0],
+                    A=pikepdf_mod.Dictionary(S=pikepdf_mod.Name.URI, URI=hyperlink),
+                )))
+                page.obj.Annots = annotations
 
         if password:
             try:
@@ -134,6 +152,11 @@ class FPDF2Converter:
 
             all_results.sort(key=lambda x: x[0])
 
+            banner_pdf = banner2 if banner2 and banner2.suffix.lower() == ".pdf" else None
+            if banner_pdf:
+                banner2 = None
+                banner_link, hyperLink = hyperLink, None
+
             pdf = FPDF('P', 'pt')
 
             # Render banner1
@@ -156,6 +179,14 @@ class FPDF2Converter:
                 if w and h:
                     pdf.add_page(format=(w, h))
                     pdf.image(str(banner2), x=0, y=0, w=w, h=h, link=hyperLink)
+
+            if banner_pdf:
+                import pikepdf
+                if not _merge_pdfs_pikepdf(
+                    [bytes(pdf.output())], pdf_output_path, pikepdf, password, banner_pdf, banner_link
+                ):
+                    raise ConversionError("Could not append Banner 2 PDF.")
+                return
 
             if password:
                 pdf.set_encryption(password)
@@ -200,7 +231,8 @@ class LosslessHybridConverter:
         if banner1 and banner1.exists():
             full_image_files.append(banner1)
         full_image_files.extend(image_files)
-        if banner2 and banner2.exists():
+        banner_pdf = banner2 if banner2 and banner2.suffix.lower() == ".pdf" else None
+        if banner2 and not banner_pdf and banner2.exists():
             full_image_files.append(banner2)
 
         target_width = get_min_width(full_image_files, self.executor)
@@ -261,7 +293,9 @@ class LosslessHybridConverter:
             if not chunk_pdfs:
                 raise ConversionError("No PDF chunks produced.")
 
-            success = _merge_pdfs_pikepdf(chunk_pdfs, pdf_output_path, self.pikepdf_mod, password=password)
+            success = _merge_pdfs_pikepdf(
+                chunk_pdfs, pdf_output_path, self.pikepdf_mod, password, banner_pdf, hyperLink
+            )
             if not success:
                 logger.warning("pikepdf merge failed, falling back to fpdf2")
                 import shutil
