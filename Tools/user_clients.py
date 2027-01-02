@@ -28,18 +28,6 @@ from typing import Dict, Optional
 from loguru import logger
 from curl_cffi import requests as cffi_requests
 
-# Lazy imports to avoid circular deps at module load
-_pyrogram = None
-
-
-def _get_pyrogram():
-    global _pyrogram
-    if _pyrogram is None:
-        import pyrogram
-        _pyrogram = pyrogram
-    return _pyrogram
-
-
 # ── Simple obfuscation (NOT encryption — tokens stored in your own MongoDB) ──
 _XOR_KEY = int(os.environ.get("TOKEN_XOR_KEY", "42"))
 
@@ -206,7 +194,7 @@ class UserClientManager:
 
     async def _create_and_start(self, user_id: str, token: str) -> Optional[object]:
         """Create, start, and register a new Client. Returns client or None."""
-        pyrogram = _get_pyrogram()
+        from Tools.upload_client import UploadClient
 
         # Guard against race where two coroutines try to start the same user
         async with self._lock:
@@ -221,7 +209,7 @@ class UserClientManager:
         # Only one coroutine proceeds past here for this user_id
         try:
             from bot import Vars  # noqa: PLC0415
-            client = pyrogram.Client(
+            client = UploadClient(
                 name=f"user_bot_{user_id}",
                 api_id=Vars.API_ID,
                 api_hash=Vars.API_HASH,

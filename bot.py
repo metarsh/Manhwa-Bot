@@ -12,6 +12,7 @@ from loguru import logger
 from pyrogram.enums import ButtonStyle
 from pyrogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup
 
+from Tools.upload_client import UploadClient
 from config import *
 
 ANNOUNCE_CHAT_ID = Vars.LOG_CHANNEL
@@ -101,7 +102,7 @@ async def _safe_close(name: str, closer: Callable) -> None:
         logger.error(f"Error closing {name}: {e}")
 
 
-class Manhwa_Bot(pyrogram.Client):
+class Manhwa_Bot(UploadClient):
     def __init__(self) -> None:
         super().__init__(
             "ManhwaBot",
