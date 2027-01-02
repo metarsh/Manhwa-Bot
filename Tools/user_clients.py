@@ -74,6 +74,7 @@ class UserClientManager:
         self._clients:     Dict[str, object]        = {}   # user_id -> pyrogram.Client
         self._starting:    Dict[str, asyncio.Event] = {}   # user_id -> Event (guards double-start)
         self._last_active: Dict[str, float]         = {}   # user_id -> float timestamp
+        self._busy: set[str] = set()
         self._lock = asyncio.Lock()
 
     def touch(self, user_id: str) -> None:
@@ -153,9 +154,11 @@ class UserClientManager:
         """
         user_id = str(user_id)
         client = await self.get_client(user_id)
+        self._busy.add(user_id)
         try:
             yield client
         finally:
+            self._busy.discard(user_id)
             if client:
                 self.touch(user_id)
 
@@ -174,7 +177,7 @@ class UserClientManager:
 
                 for uid in active_uids:
                     last = self._last_active.get(uid, now)
-                    if now - last >= 1800:  # 30 minutes
+                    if uid not in self._busy and now - last >= 1800:  # 30 minutes
                         logger.info(
                             f"[UserClient] User {uid} client idle for 30+ mins. "
                             "Entering sleep mode (stopping client)."

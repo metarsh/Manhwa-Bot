@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import os
 import random
+import threading
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Optional, List, Callable, Dict, Any
 from concurrent.futures import ThreadPoolExecutor
@@ -48,6 +50,7 @@ class ResilientDownloader:
     ):
         self.config = config
         self.dl_executor = dl_executor
+        self._sessions = threading.local()
         self.dl_sem = dl_sem
         self.progress_callback = progress_callback
 
@@ -78,7 +81,16 @@ class ResilientDownloader:
                 cs = use_cs or attempt >= 2
                 use_tor = is_tor_running(attempt >= 4)
 
-                session = self._get_session(cs)
+                # Reuse TLS connections within a worker and origin only.
+                key = (urlsplit(url).netloc, cs, bool(use_tor))
+                if getattr(self._sessions, "key", None) != key:
+                    previous = getattr(self._sessions, "session", None)
+                    if previous is not None:
+                        previous.close()
+                        self._sessions.key = None
+                    self._sessions.session = self._get_session(cs)
+                    self._sessions.key = key
+                session = self._sessions.session
                 kwargs: Dict[str, Any] = {
                     "headers": headers,
                     "timeout": self.config.timeout_seconds + attempt * 5,

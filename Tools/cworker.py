@@ -24,7 +24,7 @@ import shutil
 import asyncio
 import gc
 
-from time import time
+from time import monotonic, time
 from pyrogram.types import InputMediaDocument
 
 from Tools.base import TaskCard, database
@@ -141,6 +141,9 @@ def clean_system(tasks_card: TaskCard, thumb: str, values: list):
 
 async def copy_media(channel_id, doc, caption, client=None):
     _bot = client or Bot
+    # Numeric strings trigger contacts.ResolvePhone, which bots cannot use.
+    if isinstance(channel_id, str) and channel_id.strip().lstrip("-").isdigit():
+        channel_id = int(channel_id)
     try:
         await retry_on_flood(_bot.copy_media_group)(
             channel_id,
@@ -353,11 +356,15 @@ async def send_manga_chapter(tasks_card: TaskCard):
         # ============================================
         _usem = _get_upload_sem()
 
-        async with _get_user_upload_lock(tasks_card.user_id):
-            async with user_client_manager.get_client_ctx(tasks_card.user_id) as user_client:
-                upload_client = user_client or Bot
+        async with (
+            _get_user_upload_lock(tasks_card.user_id),
+            user_client_manager.get_client_ctx(tasks_card.user_id) as user_client,
+        ):
+            upload_client = user_client or Bot
 
             async with _usem:
+                upload_started = monotonic()
+                upload_bytes = sum(os.path.getsize(item.media) for item in media_docs)
                 doc, user = await asyncio.gather(
                     retry_on_flood(upload_client.send_media_group)(int(tasks_card.chat_id), media_docs),
                     igrone_error(Bot.get_users)(int(tasks_card.user_id))
@@ -368,6 +375,9 @@ async def send_manga_chapter(tasks_card: TaskCard):
 
             if isinstance(doc, Exception):
                 raise doc
+            elapsed = max(monotonic() - upload_started, 0.001)
+            logger.info("Upload complete: {:.1f} MiB in {:.1f}s ({:.2f} MiB/s)",
+                        upload_bytes / 1048576, elapsed, upload_bytes / 1048576 / elapsed)
 
             # ============================================
             # STEP 6 - Auto forward + dump + log all at once

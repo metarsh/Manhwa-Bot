@@ -39,3 +39,20 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
             wrapped = session.invoke
             await client.save_file(io.BytesIO(b"small"))
             self.assertIs(session.invoke, wrapped)
+
+    async def test_reconnect_retunes_only_new_transport(self):
+        session = SimpleNamespace(is_media=True, invoke=AsyncMock(),
+                                  connection=SimpleNamespace(protocol=object()))
+        client = UploadClient("test", in_memory=True)
+        part = raw.functions.upload.SaveBigFilePart(
+            file_id=1, file_part=0, file_total_parts=1, bytes=b"x"
+        )
+        with patch.object(Client, "get_session", AsyncMock(return_value=session)), \
+                patch("Tools.upload_client._tune_socket") as tune:
+            media = await client.get_session(is_media=True)
+            await media.invoke(part)
+            await media.invoke(part)
+            tune.assert_called_once()
+            session.connection.protocol = object()
+            await media.invoke(part)
+            self.assertEqual(tune.call_count, 2)
