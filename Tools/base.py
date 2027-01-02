@@ -271,6 +271,7 @@ def _s64_sync(b6: str, fp: str) -> Optional[str]:
 
 
 async def load_images_(
+    task_dir: str,
     u_id,
     p,
     b_url=None,
@@ -281,6 +282,7 @@ async def load_images_(
     Resolve banner/thumbnail images for a user.
 
     Args:
+        task_dir: private working directory for this chapter
         u_id : User Id
         p    : poster url
         b_url: base url
@@ -308,12 +310,10 @@ async def load_images_(
 
     async def _resolve(k: str, v: Optional[str]) -> Tuple[str, Optional[str]]:
         if k == "banner2_file_path" and v and v.startswith("pdf:"):
-            from hashlib import sha256
-            file_id = v[4:]
-            fp = f"{md}/{k}_{sha256(file_id.encode()).hexdigest()}.pdf"
-            if ospath.exists(fp):
-                return k, fp
-            return k, await igrone_error(Bot.download_media)(file_id, file_name=fp)
+            # Another chapter can clean up the shared user directory before merge.
+            await asyncio.to_thread(os.makedirs, task_dir, exist_ok=True)
+            fp = ospath.join(task_dir, "banner2.pdf")
+            return k, await igrone_error(Bot.download_media)(v[4:], file_name=fp)
 
         fp = f"{md}/{k}.jpg"
         if ospath.exists(fp):
@@ -462,6 +462,7 @@ class TaskCard:
                 return {}
 
             kwargs: dict = {
+                "task_dir": ospath.join(self.main_dir, "banners"),
                 "u_id":  self.user_id,
                 "p":     None,
                 "b_url": self.webs.url,
